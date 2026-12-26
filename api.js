@@ -59,5 +59,8 @@ export const api = {
   eliminaSpesa: id => chiama('spese?id=eq.' + encodeURIComponent(id), { method: 'DELETE' }),
   salvaCategoria: c => salva('categorie', c),
   impara: (testo, categoria, sposta) => rpc('impara', { p_testo: testo, p_categoria: categoria, p_sposta: sposta }),
+  creaChiave: () => rpc('crea_chiave_widget'),
+  statoChiave: () => rpc('stato_chiave_widget'),
+  revocaChiave: () => rpc('revoca_chiave_widget'),
   dimentica: r => chiama(`regole?appresa=is.true&ambito=eq.${r.ambito}&parola=eq.${encodeURIComponent(r.parola)}`, { method: 'DELETE' }),
 }

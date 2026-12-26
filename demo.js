@@ -6,7 +6,7 @@ const categorie = [
   C('personale', 'Casa e bollette', '🏠', null, 'enel,affitto'), C('personale', 'Salute', '💊', null, 'farmacia'), C('personale', 'Shopping', '🛍️', 100, 'amazon'), C('personale', 'Abbonamenti', '🔁', 40, 'netflix,spotify'), C('personale', 'Altro', '📦', null),
   C('negozio', 'Merce', '📦', 2000, 'fornitore'), C('negozio', 'Imballaggi', '🛍️', 100, 'sacchetti,buste'), C('negozio', 'Affitto e utenze', '🏬', null, 'affitto'), C('negozio', 'Altro', '📎', null)]
 const regole = categorie.flatMap(c => c.parole.split(',').filter(Boolean).map(parola => ({ ambito: c.ambito, parola, categoria_id: c.id, appresa: false })))
-let spese = []
+let spese = [], chiave = null
 const m0 = oggi().slice(0, 7)
 for (let k = 0; k < 4; k++) for (const [g, imp, d, n, a, met] of [[1, 700, 'Affitto', 'Casa e bollette', 'personale', 'bonifico'], [2, 13.99, 'Netflix', 'Abbonamenti', 'personale', 'carta'], [3, 64.2, 'Esselunga', 'Spesa', 'personale', 'applepay'], [5, 28, 'Pizza', 'Ristoranti e bar', 'personale', 'contanti'], [8, 60, 'Benzina', 'Trasporti', 'personale', 'applepay'], [11, 71.35, 'Esselunga', 'Spesa', 'personale', 'applepay'], [14, 11.99, 'Spotify', 'Abbonamenti', 'personale', 'carta'], [16, 42 + k * 9, 'Cena da Mario', 'Ristoranti e bar', 'personale', 'carta'], [18, 23.4, 'Farmacia Centrale', 'Salute', 'personale', 'contanti'], [20, 54.9, 'Amazon', 'Shopping', 'personale', 'carta'], [23, 65, 'Cena con gli amici', 'Ristoranti e bar', 'personale', 'carta'], [24, 88.1, 'Esselunga', 'Spesa', 'personale', 'applepay'], [1, 900, 'Affitto negozio', 'Affitto e utenze', 'negozio', 'bonifico'], [9, 640.5, 'Fornitore Rossi', 'Merce', 'negozio', 'bonifico'], [15, 112, 'Sacchetti', 'Imballaggi', 'negozio', 'contanti']]) {
   const data = spostaMese(m0, -k) + '-' + String(g).padStart(2, '0')
@@ -20,5 +20,8 @@ export const api = {
   eliminaSpesa: async id => { spese = spese.filter(s => s.id !== id) },
   salvaCategoria: async c => metti(categorie, c),
   impara: async (t, id) => { const c = categorie.find(c => c.id === id); regole.push({ ambito: c.ambito, parola: semplifica(t), categoria_id: id, appresa: true }) },
+  creaChiave: async () => { chiave = new Date().toISOString(); return 'spese_esempio_non_funzionante' },
+  statoChiave: async () => chiave,
+  revocaChiave: async () => { chiave = null },
   dimentica: async r => { regole.splice(regole.findIndex(x => x.appresa && x.parola === r.parola && x.ambito === r.ambito), 1) },
 }

@@ -213,12 +213,37 @@ async function scarica(nome, testo, tipo) {
   if (navigator.canShare?.({ files: [f] }) && matchMedia('(pointer: coarse)').matches) { try { await navigator.share({ files: [f] }) } catch (e) { if (e.name !== 'AbortError') throw e } return }
   const u = URL.createObjectURL(f); h('a', { href: u, download: nome }).click(); setTimeout(() => URL.revokeObjectURL(u), 10000)
 }
+// La chiave si vede solo appena creata: non viene salvata né nell'app né, in chiaro, nel database.
+function sezioneWidget() {
+  const zona = h('div')
+  const stato = async () => {
+    zona.replaceChildren(h('p', { cls: 'spiega' }, 'Controllo…'))
+    try { mostra(await api.statoChiave()) } catch (e) { zona.replaceChildren(h('p', { cls: 'spiega' }, e.message)) }
+  }
+  const crea = async e => {
+    if (e.target.dataset.nuova && !confirm('Quella attuale smetterà di funzionare e dovrai incollare la nuova nei Comandi Rapidi. Continuare?')) return
+    await prova(async () => {
+      const k = await api.creaChiave()
+      const c = h('input', { readonly: true, value: k, 'aria-label': 'Chiave segreta', onfocus: e => e.target.select() })
+      zona.replaceChildren(h('p', { cls: 'spiega' }, 'Copiala ora: non potrai più rivederla. Non mandarla a nessuno.'), c,
+        h('button', { cls: 'pieno', onclick: async () => { try { await navigator.clipboard.writeText(k); avviso('Chiave copiata') } catch { c.focus(); avviso('Tieni premuto sulla chiave e scegli Copia', 'occhio') } } }, 'Copia chiave'),
+        h('button', { cls: 'vuotoBtn', onclick: stato }, 'Ho finito'))
+    }, e.target)
+  }
+  const mostra = quando => zona.replaceChildren(
+    h('p', { cls: 'spiega' }, quando ? `Chiave attiva dal ${new Date(quando).toLocaleDateString('it-IT')}. Può solo aggiungere spese.` : 'Per aggiungere spese dalla Home o con Apple Pay serve una chiave segreta.'),
+    h('button', { cls: 'vuotoBtn', 'data-nuova': quando ? '1' : null, onclick: crea }, quando ? 'Sostituisci chiave' : 'Crea chiave'),
+    quando ? h('button', { cls: 'elimina', onclick: e => { if (confirm('Disattivare la chiave? Widget e Apple Pay smetteranno di aggiungere spese.')) prova(async () => { await api.revocaChiave(); mostra(null) }, e.target) } }, 'Disattiva chiave') : '')
+  stato()
+  return h('section', { cls: 'widget' }, h('h2', {}, 'Widget e Apple Pay'), zona)
+}
 function vistaAltro() {
   const imparate = S.regole.filter(r => r.appresa && r.ambito === S.ambito)
   return {
     testa: h('p', { cls: 'titolo' }, 'Altro'),
     corpo: [
       h('section', {}, h('h2', {}, 'Aspetto'), segmenti({ auto: 'Automatico', light: 'Chiaro', dark: 'Scuro' }, localStorage.getItem('tema') || 'auto', v => { localStorage.setItem('tema', v); applicaTema(); disegna() }, 'Tema')),
+      sezioneWidget(),
       h('section', {}, h('h2', {}, 'Correzioni ricordate'), imparate.length ? h('div', { cls: 'foglio' }, imparate.map(r => h('div', { cls: 'riga' }, h('span', { cls: 'cosa' }, h('b', {}, r.parola), h('small', {}, `va in ${cat(r.categoria_id)?.nome}`)),
         h('button', { cls: 'togli', onclick: e => prova(async () => { await api.dimentica(r); S.regole = S.regole.filter(x => x !== r); disegna() }, e.target) }, 'Dimentica')))) : h('p', { cls: 'vuoto' }, 'Quando cambi la categoria di una spesa, la ritrovi qui.')),
       h('section', {}, h('h2', {}, 'Backup'), h('p', { cls: 'spiega' }, 'Contiene tutte le spese, personali e del negozio.'),
