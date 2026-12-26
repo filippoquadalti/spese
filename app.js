@@ -1,4 +1,5 @@
 import { euro, oggi, spostaMese, nomeMese, nomeGiorno, somma, leggiImporto, semplifica, scegliCategoria, statoLimite, csv } from './logica.js'
+import { analizza, perClaude, soloMese } from './analisi.js'
 const demo = new URLSearchParams(location.search).has('demo')
 const { api, configurata = true } = await import(demo ? './demo.js' : './api.js')
 
@@ -22,7 +23,7 @@ function icona(d) {
   const NS = 'http://www.w3.org/2000/svg', s = document.createElementNS(NS, 'svg'), p = document.createElementNS(NS, 'path')
   s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); p.setAttribute('d', d); s.append(p); return s
 }
-const I = { spese: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6', limiti: 'M4 17a8 8 0 1 1 16 0M12 17l4-6', altro: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4', piu: 'M12 5v14M5 12h14', indietro: 'M15 5l-7 7 7 7', avanti: 'M9 5l7 7-7 7' }
+const I = { analisi: 'M5 20v-7M12 20V4M19 20v-11', spese: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6', limiti: 'M4 17a8 8 0 1 1 16 0M12 17l4-6', altro: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4', piu: 'M12 5v14M5 12h14', indietro: 'M15 5l-7 7 7 7', avanti: 'M9 5l7 7-7 7' }
 let timer
 function avviso(testo, tipo = '') {
   const a = document.getElementById('avviso'); a.textContent = testo
@@ -59,7 +60,7 @@ async function carica() { Object.assign(S, await api.carica()); S.pronta = true;
 function disegna() {
   document.body.dataset.ambito = S.ambito
   const mesi = S.vista !== 'altro'
-  const viste = { spese: vistaSpese, limiti: vistaLimiti, altro: vistaAltro }
+  const viste = { spese: vistaSpese, analisi: vistaAnalisi, limiti: vistaLimiti, altro: vistaAltro }
   const { testa, corpo } = viste[S.vista]()
   const adesso = oggi().slice(0, 7)
   radice.replaceChildren(
@@ -72,7 +73,7 @@ function disegna() {
       testa),
     h('main', {}, demo && h('p', { cls: 'nota' }, 'Stai provando con dati finti: niente viene salvato.'), corpo),
     h('nav', { 'aria-label': 'Sezioni' },
-      scheda('spese', 'Spese'), scheda('limiti', 'Limiti'), scheda('altro', 'Altro'),
+      scheda('spese', 'Spese'), scheda('analisi', 'Analisi'), scheda('limiti', 'Limiti'), scheda('altro', 'Altro'),
       h('button', { cls: 'nuova', 'aria-label': 'Nuova spesa', onclick: () => schedaSpesa() }, icona(I.piu))))
 }
 const scheda = (v, t) => h('button', { 'aria-current': S.vista === v ? 'page' : null, onclick: () => { S.vista = v; disegna(); scrollTo(0, 0) } }, icona(I[v]), t)
@@ -205,6 +206,71 @@ function schedaCategoria(orig) {
     else if (vecchia) throw new Error('Questo nome è di una categoria nascosta: scegline un altro.')
     await salva({ nome: nome.value.trim(), icona: ic.value.trim() || '🏷️', limite: n }); avviso('Categoria salvata')
   })
+}
+
+// ── Analisi ──
+function svg(tag, attr = {}, ...figli) {
+  const e = document.createElementNS('http://www.w3.org/2000/svg', tag)
+  for (const [k, v] of Object.entries(attr)) e.setAttribute(k, v)
+  e.append(...figli); return e
+}
+const euroCorto = n => new Intl.NumberFormat('it-IT', { maximumFractionDigits: 0, useGrouping: 'always' }).format(n)
+function scala(max) {
+  const p = 10 ** Math.floor(Math.log10(max || 1)), passo = [.5, 1, 2, 2.5, 5].map(x => x * p).find(x => max / x <= 4) || 5 * p
+  return { passo, cima: Math.max(passo, Math.ceil(max / passo) * passo) }
+}
+function graficoMese(a) {
+  const L = 340, A = 190, sx = 40, dx = 8, su = 10, giu = 24, prec = a.lineaPrec
+  const giorni = Math.max(a.giorni, prec?.length || 0), { passo, cima } = scala(Math.max(...a.linea, ...(prec || [0])))
+  const X = g => sx + (g - 1) / (giorni - 1) * (L - sx - dx), Y = v => su + (1 - v / cima) * (A - su - giu)
+  const via = l => l.map((v, i) => `${i ? 'L' : 'M'}${X(i + 1).toFixed(1)} ${Y(v).toFixed(1)}`).join('')
+  const g = svg('svg', { viewBox: `0 0 ${L} ${A}`, class: 'grafico', role: 'img', 'aria-label': `Spesa accumulata: ${euro(a.totale)} al giorno ${a.finoA}` })
+  for (let v = 0; v <= cima + passo / 2; v += passo) { const t = svg('text', { x: sx - 6, y: Y(v) + 4, 'text-anchor': 'end' }); t.textContent = euroCorto(v); g.append(svg('line', { x1: sx, x2: L - dx, y1: Y(v), y2: Y(v), class: 'griglia' }), t) }
+  for (const d of [1, 10, 20, giorni]) { const t = svg('text', { x: X(d), y: A - 6, 'text-anchor': d === giorni ? 'end' : 'middle' }); t.textContent = d; g.append(t) }
+  if (prec) g.append(svg('path', { d: via(prec), class: 'linea prima' }))
+  g.append(svg('path', { d: via(a.linea), class: 'linea' }))
+  const asta = svg('line', { y1: su, y2: A - giu, class: 'asta' }), punto = svg('circle', { r: 5, class: 'punto' }); g.append(asta, punto)
+  const lettura = h('p', { cls: 'lettura', 'aria-live': 'off' })
+  const segna = d => {
+    const v = a.linea[Math.min(d, a.finoA) - 1]
+    asta.setAttribute('x1', X(d)); asta.setAttribute('x2', X(d)); punto.setAttribute('cx', X(Math.min(d, a.finoA))); punto.setAttribute('cy', Y(v)); punto.style.opacity = d <= a.finoA ? 1 : 0
+    lettura.replaceChildren(h('span', {}, `Al giorno ${d}`), d <= a.finoA && h('span', { cls: 'chiave' }, `${soloMese(a.mese)} `, h('b', {}, euro(v))) || '', prec ? h('span', { cls: 'chiave prima' }, `${soloMese(a.precMese)} `, h('b', {}, euro(prec[Math.min(d, prec.length) - 1]))) : '')
+  }
+  const tocca = e => { const r = g.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * L; segna(Math.max(1, Math.min(giorni, Math.round((x - sx) / (L - sx - dx) * (giorni - 1)) + 1))) }
+  g.addEventListener('pointerdown', tocca); g.addEventListener('pointermove', tocca); g.addEventListener('pointerleave', () => segna(a.finoA))
+  segna(a.finoA)
+  return h('div', { cls: 'foglio carta' }, lettura, g)
+}
+function vistaAnalisi() {
+  const a = analizza({ spese: S.spese, categorie: S.categorie, ambito: S.ambito, mese: S.mese })
+  const blocco = (titolo, ...c) => h('section', {}, h('h2', {}, titolo), ...c)
+  const largo = (cls, q) => { const i = h('i', { cls }); i.style.width = Math.max(1, q * 100) + '%'; return i }
+  const diff = a.totale - a.totalePrec
+  const frase = !a.n ? 'Nessuna spesa da analizzare' : !a.totalePrec ? `${a.n} ${a.n === 1 ? 'spesa' : 'spese'}, ${euro(a.media)} al giorno`
+    : Math.abs(diff) < 1 ? `Come ${soloMese(a.precMese)}` : `${euro(Math.abs(diff))} in ${diff > 0 ? 'più' : 'meno'} di ${soloMese(a.precMese)}${a.inCorso ? ', stessi giorni' : ''}`
+  const testa = [h('p', { cls: 'totale' }, euro(a.totale)), h('p', { cls: 'sotto' }, frase)]
+  const copia = h('button', { cls: 'pieno', onclick: async () => {
+    const testo = perClaude({ spese: S.spese, categorie: S.categorie }, S.mese, METODI)
+    try { await navigator.clipboard.writeText(testo); avviso('Resoconto copiato: incollalo in Claude') }
+    catch { const t = h('textarea', { readonly: true, rows: 16, 'aria-label': 'Resoconto' }); t.value = testo; finestra('Resoconto', 'Fatto', [h('p', { cls: 'spiega' }, 'Seleziona tutto e copia.'), t], async () => {}); t.select() }
+  } }, 'Copia resoconto per Claude')
+  if (!a.n && !a.mesi.some(m => m.tot)) return { testa, corpo: h('p', { cls: 'vuoto' }, 'I grafici compaiono appena registri le prime spese.') }
+  const piu = Math.max(...a.cat.map(x => x.speso), 1), alto = Math.max(...a.mesi.map(m => m.tot), 1)
+  const spesoCat = a.cat.filter(x => x.speso)
+  const voce = (emoji, nome, sotto, cifra, cls = '') => h('div', { cls: 'riga ' + cls }, emoji && h('span', { cls: 'emoji', 'aria-hidden': 'true' }, emoji), h('span', { cls: 'cosa' }, h('b', {}, nome), sotto && h('small', {}, sotto)), h('span', { cls: 'cifra' }, cifra))
+  return { testa, corpo: [
+    a.n > 0 && blocco('Andamento nel mese', graficoMese(a), a.previsione && h('p', { cls: 'spiega' }, `A questo ritmo chiudi il mese a circa ${euro(Math.round(a.previsione)).replace(',00', '')}.`)),
+    a.n > 0 && blocco('Per categoria', h('div', { cls: 'foglio' }, spesoCat.map(x => h('div', { cls: 'riga' }, h('span', { cls: 'emoji', 'aria-hidden': 'true' }, x.c.icona), h('span', { cls: 'cosa' }, h('span', { cls: 'duo' }, h('b', {}, x.c.nome), h('span', { cls: 'cifra' }, euro(x.speso))), h('span', { cls: 'barraCat' }, largo('', x.speso / piu)), h('small', {}, `${Math.round(x.quota * 100)}% del totale, ${x.n} ${x.n === 1 ? 'spesa' : 'spese'}`)))))),
+    blocco('Confronto tra mesi', h('div', { cls: 'foglio carta colonne' }, a.mesi.map(({ m, tot }) => { const i = h('i'); i.style.height = tot ? Math.max(2, tot / alto * 100) + '%' : '0'
+      return h('button', { 'aria-pressed': String(m === S.mese), 'aria-label': `${nomeMese(m)}: ${euro(tot)}`, onclick: () => { S.mese = m; disegna() } }, h('span', { cls: 'torre' }, h('small', {}, tot ? euroCorto(tot) : '–'), i), h('span', {}, soloMese(m).slice(0, 3))) }))),
+    a.consigli.length > 0 && blocco('Dove puoi risparmiare', h('div', { cls: 'risparmio' }, h('span', {}, 'Fino a'), h('b', {}, euro(a.risparmio)), h('span', {}, 'al mese')), h('div', { cls: 'foglio' }, a.consigli.map(x => voce(x.c.icona, x.c.nome, x.testo, euro(x.risparmio), 'consiglio')))),
+    a.cambi.length > 0 && blocco(`Cosa è cambiato rispetto a ${soloMese(a.precMese)}`, h('div', { cls: 'foglio' }, a.cambi.map(x => voce(x.c.icona, x.c.nome, `Da ${euro(x.prima)} a ${euro(x.speso)}`, (x.delta > 0 ? '+' : '−') + euro(Math.abs(x.delta)))))),
+    a.insolite.length > 0 && blocco('Spese insolite', h('div', { cls: 'foglio' }, a.insolite.map(({ s, motivo }) => h('button', { cls: 'riga', onclick: () => schedaSpesa(s) }, h('span', { cls: 'emoji', 'aria-hidden': 'true' }, cat(s.categoria_id).icona), h('span', { cls: 'cosa' }, h('b', {}, s.descrizione || cat(s.categoria_id).nome), h('small', {}, `${nomeGiorno(s.data)}. ${motivo}`)), h('span', { cls: 'cifra' }, euro(s.importo)))))),
+    a.ric.length > 0 && blocco('Spese ricorrenti', h('div', { cls: 'foglio' }, a.ric.map(r => voce(cat(r.categoria_id).icona, r.nome, (r.pagata ? `Pagata il ${r.giorno}` : `Di solito intorno al ${r.giorno}`) + (r.aumento ? `, aumentata di ${euro(r.aumento)}` : ''), euro(r.importo))))),
+    a.dove.length > 0 && blocco('Dove hai speso di più', h('div', { cls: 'foglio' }, a.dove.map(x => voce(null, x.nome, `${x.n} ${x.n === 1 ? 'volta' : 'volte'}`, euro(x.tot))))),
+    a.come.length > 0 && blocco('Come hai pagato', h('div', { cls: 'foglio' }, a.come.map(x => voce(null, METODI[x.nome], `${Math.round(x.tot / a.totale * 100)}% del totale`, euro(x.tot))))),
+    a.n > 0 && !a.lineaPrec && h('p', { cls: 'spiega' }, 'Confronti, spese ricorrenti e consigli diventano più precisi dopo due o tre mesi di spese.'),
+    h('p', { cls: 'spiega' }, 'Il resoconto contiene cifre e nomi dei negozi, sia personali sia del negozio.'), copia] }
 }
 
 // ── Altro ──
